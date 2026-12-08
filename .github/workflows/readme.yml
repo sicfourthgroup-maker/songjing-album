@@ -4,15 +4,31 @@ on:
     paths: ["snaps/**", "stickers/**", "scripts/**"]
 permissions:
   contents: write
+concurrency:
+  group: update-album
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: python3 scripts/make_readme.py
       - run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
           git add README.md
-          git diff --cached --quiet || git commit -m "update album page"
-          git push
+          if git diff --cached --quiet; then
+            echo "No README changes; skipping commit"
+            exit 0
+          fi
+          git commit -m "update album page"
+          for i in 1 2 3 4 5; do
+            git rebase --abort 2>/dev/null || true
+            if git pull --rebase -X theirs origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
